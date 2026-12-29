@@ -1292,6 +1292,7 @@ function liveDetail(kod) {
   // ---------- Bahisci61 Sanal Cip ve Kupon Motoru ----------
   let openMenuCouponId = null;
   let b61ConfirmCb = null;
+  let b61LiveLoopTimer = null;
 
   function showB61Confirm(title, msg, okText, isDanger, onConfirm) {
     const m = $("#b61Modal");
@@ -1388,37 +1389,97 @@ function liveDetail(kod) {
     return h;
   };
 
-  function evaluatePickFromScore(sel, ht, at) {
+  function evaluatePickFromScore(sel, ht, at, isFinal) {
     const t = sel.mk ? Number(sel.mk.t) : 0;
     const st = sel.mk ? Number(sel.mk.st) : 0;
-    const sov = sel.mk && sel.mk.sov != null ? parseFloat(sel.mk.sov) : NaN;
+    const sovRaw = sel.mk && sel.mk.sov != null ? String(sel.mk.sov) : "";
+    const sov = parseFloat(sovRaw);
     const lbl = String(sel.s || "").trim();
+    const lowLbl = lbl.toLowerCase();
     const pa = String(sel.pa || "").toLowerCase();
     const tot = ht + at;
 
+    // Mac Sonucu
     if (pa === "maç sonucu" || (t === 1 && st === 1)) {
       if (lbl === "1") return ht > at;
       if (lbl === "0" || lbl === "X") return ht === at;
       if (lbl === "2") return at > ht;
     }
+    // Handikapli Mac Sonucu
+    if (pa.includes("handikap") && !pa.includes("yarı") && !pa.includes("korner") && sovRaw.includes(":")) {
+      const parts = sovRaw.split(":");
+      const h1 = Number(parts[0]) || 0;
+      const h2 = Number(parts[1]) || 0;
+      const adjH = ht + h1;
+      const adjA = at + h2;
+      if (lbl === "1") return adjH > adjA;
+      if (lbl === "0" || lbl === "X") return adjH === adjA;
+      if (lbl === "2") return adjA > adjH;
+    }
+    // Cifte Sans
     if (pa.includes("çifte şans") && !pa.includes("yarı")) {
       if (lbl.includes("1") && lbl.includes("0")) return ht >= at;
       if (lbl.includes("1") && lbl.includes("2")) return ht !== at;
       if (lbl.includes("0") && lbl.includes("2")) return at >= ht;
     }
+    // Alt / Ust (Mac geneli)
     if ((pa.startsWith("alt/üst") || pa.includes("toplam gol alt/üst")) && !pa.includes("yarı") && !pa.includes("ev") && !pa.includes("dep") && !pa.includes("korner") && !pa.includes("kart") && !isNaN(sov)) {
-      if (lbl.toLowerCase().includes("alt")) return tot < sov;
-      if (lbl.toLowerCase().includes("üst") || lbl.toLowerCase().includes("ust")) return tot > sov;
+      if (lowLbl.includes("alt")) {
+        if (!isFinal && tot > sov) return false; // Canlida limit asildiysa kesin yatti
+        return isFinal ? tot < sov : tot < sov;
+      }
+      if (lowLbl.includes("üst") || lowLbl.includes("ust")) {
+        if (!isFinal && tot > sov) return true; // Canlida limit asildiysa kesin tuttu
+        return tot > sov;
+      }
     }
+    // Karsilikli Gol
     if (pa === "karşılıklı gol" || pa === "kg var/yok") {
-      if (lbl.toLowerCase() === "var") return ht > 0 && at > 0;
-      if (lbl.toLowerCase() === "yok") return ht === 0 || at === 0;
+      if (lowLbl === "var") {
+        if (!isFinal && ht > 0 && at > 0) return true;
+        return ht > 0 && at > 0;
+      }
+      if (lowLbl === "yok") {
+        if (!isFinal && ht > 0 && at > 0) return false;
+        return ht === 0 || at === 0;
+      }
     }
+    // Tek / Cift
     if (pa.includes("tek / çift") && !pa.includes("yarı")) {
-      if (lbl.toLowerCase() === "tek") return tot % 2 === 1;
-      if (lbl.toLowerCase() === "çift") return tot % 2 === 0;
+      if (lowLbl === "tek") return tot % 2 === 1;
+      if (lowLbl === "çift") return tot % 2 === 0;
+    }
+    // Mac Skoru
+    if (pa === "maç skoru" && /^\d+:\d+$/.test(lbl)) {
+      const [sh, sa] = lbl.split(":").map(Number);
+      if (!isFinal && (ht > sh || at > sa)) return false;
+      return ht === sh && at === sa;
     }
     return null;
+  }
+
+  function getLiveStatusBadge(s) {
+    if (s.outcome === "WON") {
+      return `<span style="background:rgba(34,197,94,.18);color:#4ade80;padding:1px 6px;border-radius:5px;font-size:.7rem;font-weight:700;margin-left:4px">${esc(s.score || "MS")} ✓</span>`;
+    }
+    if (s.outcome === "LOST") {
+      return `<span style="background:rgba(239,68,68,.18);color:#f87171;padding:1px 6px;border-radius:5px;font-size:.7rem;font-weight:700;margin-left:4px">${esc(s.score || "MS")} ✕</span>`;
+    }
+    const lv = LIVE[s.kod];
+    if (!lv || lv.ht == null || lv.at == null) {
+      return s.saat ? `<span style="color:var(--muted);font-size:.7rem;margin-left:4px">(${esc(s.saat)})</span>` : "";
+    }
+    const ph = Number(lv.phase) || 0;
+    if (ph === 0) {
+      return s.saat ? `<span style="color:var(--muted);font-size:.7rem;margin-left:4px">(${esc(s.saat)})</span>` : "";
+    }
+    const minTxt = ph === 2 ? "İY" : ph === 4 ? "MS" : (lv.min || lv.m ? `${lv.min || lv.m}'` : "Canlı");
+    const sc = `${lv.ht}-${lv.at}`;
+    const liveEval = evaluatePickFromScore(s, Number(lv.ht), Number(lv.at), ph === 4);
+    const color = liveEval === true ? "#4ade80" : liveEval === false ? "#f87171" : "#facc15";
+    const bg = liveEval === true ? "rgba(34,197,94,.16)" : liveEval === false ? "rgba(239,68,68,.16)" : "rgba(250,204,21,.16)";
+    const mark = liveEval === true ? " ✓" : liveEval === false ? " ✕" : "";
+    return `<span style="background:${bg};color:${color};padding:1px 6px;border-radius:5px;font-size:.7rem;font-weight:700;margin-left:4px">● ${sc} (${minTxt})${mark}</span>`;
   }
 
   async function checkPlayedCouponsResults(manual) {
@@ -1431,16 +1492,22 @@ function liveDetail(kod) {
 
     let wonChips = 0;
     let updatedCount = 0;
+    let anyLiveChange = false;
+
     for (const c of list) {
       if (c.status !== "PENDING") continue;
       for (const s of c.selections) {
         if (s.outcome !== "PENDING") continue;
         const lv = LIVE[s.kod];
-        if (lv && (lv.phase === 4 || lv.status === "MS" || lv.finished) && lv.ht != null && lv.at != null) {
-          const res = evaluatePickFromScore(s, Number(lv.ht), Number(lv.at));
-          if (res !== null) {
-            s.outcome = res ? "WON" : "LOST";
-            s.score = `${lv.ht}-${lv.at}`;
+        if (lv && lv.ht != null && lv.at != null) {
+          anyLiveChange = true;
+          const isFinished = (Number(lv.phase) === 4 || lv.status === "MS" || lv.finished === true);
+          if (isFinished) {
+            const res = evaluatePickFromScore(s, Number(lv.ht), Number(lv.at), true);
+            if (res !== null) {
+              s.outcome = res ? "WON" : "LOST";
+              s.score = `${lv.ht}-${lv.at}`;
+            }
           }
         }
       }
@@ -1455,9 +1522,15 @@ function liveDetail(kod) {
     }
     if (wonChips > 0) setChips(getChips() + wonChips);
     savePlayedCoupons(list);
-    if (tab === "gecmis") render(true);
+    if (tab === "gecmis" && (updatedCount > 0 || anyLiveChange)) render(true);
     if (manual) {
-      toast(updatedCount > 0 ? `${updatedCount} kupon sonuçlandı (+${wonChips.toFixed(2)} Çip)` : "Henüz tamamlanan maç skoru düşmedi");
+      if (updatedCount > 0) {
+        toast(`${updatedCount} kupon sonuçlandı (+${wonChips.toFixed(2)} Çip)`);
+      } else if (anyLiveChange) {
+        toast("Canlı skorlar güncellendi");
+      } else {
+        toast("Henüz başlayan veya tamamlanan maç bulunamadı");
+      }
     }
   }
 
@@ -1470,7 +1543,7 @@ function liveDetail(kod) {
       const started = hasFirstMatchStarted(c);
       const refundNote = (!isArchive && c.status === "PENDING" && !started)
         ? `<span style="font-size:.72rem;color:#4ade80">İlk maç başlamadı (İadeli silinebilir)</span>`
-        : `<span style="font-size:.72rem;color:var(--muted)">${isArchive ? "Arşivlenmiş kupon" : ""}</span>`;
+        : `<span style="font-size:.72rem;color:var(--muted)">${isArchive ? "Arşivlenmiş kupon" : "Canlı takip aktif"}</span>`;
       const isMenuOpen = openMenuCouponId === c.id;
 
       h += `<div class="k-card ${cls}">
@@ -1479,8 +1552,8 @@ function liveDetail(kod) {
       for (const s of c.selections) {
         const icon = s.outcome === "WON" ? "✓" : s.outcome === "LOST" ? "✕" : "•";
         const icls = s.outcome === "WON" ? "st-won" : s.outcome === "LOST" ? "st-lost" : "st-pend";
-        const scTxt = s.score ? ` (${s.score})` : "";
-        h += `<div class="k-line"><span><b class="${icls}">${icon}</b> ${esc(s.mac)}${esc(scTxt)} — <i>${esc(s.pa)}: ${esc(s.label)}</i></span><b>${Number(s.o).toFixed(2)}</b></div>`;
+        const liveBadge = getLiveStatusBadge(s);
+        h += `<div class="k-line"><span><b class="${icls}">${icon}</b> ${esc(s.mac)}${liveBadge}<br><i style="color:var(--muted);font-size:.76rem">${esc(s.pa)}: ${esc(s.label)}</i></span><b>${Number(s.o).toFixed(2)}</b></div>`;
       }
       h += `<div class="k-foot">
         <div>${refundNote}</div>
@@ -1501,7 +1574,7 @@ function liveDetail(kod) {
     const list = getPlayedCoupons();
     let h = `<div class="h" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <h2 style="margin:0">Kuponlarım</h2>
-      <button class="btn pri" id="checkResBtn" style="width:auto;padding:7px 12px;font-size:.78rem;margin:0">Sonuçları Kontrol Et</button>
+      <button class="btn pri" id="checkResBtn" style="width:auto;padding:7px 12px;font-size:.78rem;margin:0">Canlı Güncelle</button>
     </div>`;
     if (!list.length) {
       view.innerHTML = h + `<div class="empty"><p>Henüz oynanmış kuponun yok.<br>Bültenden maç seçip Kupon sekmesinden oynayabilirsin.</p></div>`;
@@ -1531,6 +1604,21 @@ function liveDetail(kod) {
       </div>
     `;
   }
+
+  document.addEventListener("input", (ev) => {
+    if (ev.target && ev.target.id === "stake") {
+      ev.stopImmediatePropagation();
+      const raw = String(ev.target.value || "").replace(/[^0-9.]/g, "");
+      const v = Math.max(0, Number(raw) || 0);
+      LS.set("stake", v > 0 ? v : 1);
+      const ks = Object.entries(kupon);
+      const to = ks.reduce((a, [, s]) => a * s.o, 1);
+      const potEl = $("#b61PotWin");
+      if (potEl) potEl.textContent = (v * to).toFixed(2) + " Çip";
+      const playBtn = $("#playCouponBtn");
+      if (playBtn) playBtn.textContent = `✓ Kuponu Oyna (${v} Çip)`;
+    }
+  }, true);
 
   document.addEventListener("click", (ev) => {
     const btn = ev.target.closest("button");
@@ -1647,6 +1735,7 @@ function liveDetail(kod) {
             mac: s.mac,
             pa: s.pa,
             s: s.s,
+            saat: s.saat || (mObj ? mObj.saat : ""),
             label: s.mk ? niceOut(s.s) : nice(s.s),
             o: s.o,
             baslama: s.baslama || (mObj ? mObj.baslama : ""),
@@ -1664,6 +1753,7 @@ function liveDetail(kod) {
       saveKupon();
       tab = "gecmis";
       render();
+      checkPlayedCouponsResults(false);
       toast("Kupon oynandı!");
     } else if (btn.id === "checkResBtn") {
       checkPlayedCouponsResults(true);
@@ -1676,6 +1766,17 @@ function liveDetail(kod) {
       toast("+5.000 Sanal Çip eklendi");
     }
   });
+
+  function startLiveAutoLoop() {
+    if (b61LiveLoopTimer) clearInterval(b61LiveLoopTimer);
+    b61LiveLoopTimer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      const hasPending = getPlayedCoupons().some(c => c.status === "PENDING");
+      if (hasPending && (tab === "gecmis" || Math.random() < 0.25)) {
+        checkPlayedCouponsResults(false);
+      }
+    }, 5000);
+  }
 
   async function startStandalone() {
     setChips(getChips());
@@ -1701,7 +1802,8 @@ function liveDetail(kod) {
       $("#sub").textContent = `${DATA.tarih} · ${DATA.maclar.length} maç`;
       render();
     }
-    checkPlayedCouponsResults(false);
+    await checkPlayedCouponsResults(false);
+    startLiveAutoLoop();
   }
 
   $("#refresh")?.addEventListener("click", async (e) => {
@@ -1714,22 +1816,6 @@ function liveDetail(kod) {
       $("#sub").textContent = `${DATA.tarih} · ${DATA.maclar.length} maç`;
       render(true);
       toast(`Güncellendi (${DATA.maclar.length} maç)`);
-    }
-  }, true);
-
-  
-  document.addEventListener("input", (ev) => {
-    if (ev.target && ev.target.id === "stake") {
-      ev.stopImmediatePropagation();
-      const raw = String(ev.target.value || "").replace(/[^0-9.]/g, "");
-      const v = Math.max(0, Number(raw) || 0);
-      LS.set("stake", v > 0 ? v : 1);
-      const ks = Object.entries(kupon);
-      const to = ks.reduce((a, [, s]) => a * s.o, 1);
-      const potEl = $("#b61PotWin");
-      if (potEl) potEl.textContent = (v * to).toFixed(2) + " Çip";
-      const playBtn = $("#playCouponBtn");
-      if (playBtn) playBtn.textContent = `✓ Kuponu Oyna (${v} Çip)`;
     }
   }, true);
 
