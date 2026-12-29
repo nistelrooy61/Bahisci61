@@ -1466,16 +1466,14 @@ function liveDetail(kod) {
       return `<span style="background:rgba(239,68,68,.18);color:#f87171;padding:1px 6px;border-radius:5px;font-size:.7rem;font-weight:700;margin-left:4px">${esc(s.score || "MS")} ✕</span>`;
     }
     const lv = LIVE[s.kod];
-    if (!lv || lv.ht == null || lv.at == null) {
+    if (!lv || lv.h == null || lv.a == null || !lv.phase) {
       return s.saat ? `<span style="color:var(--muted);font-size:.7rem;margin-left:4px">(${esc(s.saat)})</span>` : "";
     }
     const ph = Number(lv.phase) || 0;
-    if (ph === 0) {
-      return s.saat ? `<span style="color:var(--muted);font-size:.7rem;margin-left:4px">(${esc(s.saat)})</span>` : "";
-    }
-    const minTxt = ph === 2 ? "İY" : ph === 4 ? "MS" : (lv.min || lv.m ? `${lv.min || lv.m}'` : "Canlı");
-    const sc = `${lv.ht}-${lv.at}`;
-    const liveEval = evaluatePickFromScore(s, Number(lv.ht), Number(lv.at), ph === 4);
+    const isFin = ph === 2;
+    const minTxt = isFin ? "MS" : (lv.s === "İY" ? "İY" : (lv.min ? `${lv.min}'` : (lv.s || "Canlı")));
+    const sc = `${lv.h}-${lv.a}`;
+    const liveEval = evaluatePickFromScore(s, Number(lv.h), Number(lv.a), isFin);
     const color = liveEval === true ? "#4ade80" : liveEval === false ? "#f87171" : "#facc15";
     const bg = liveEval === true ? "rgba(34,197,94,.16)" : liveEval === false ? "rgba(239,68,68,.16)" : "rgba(250,204,21,.16)";
     const mark = liveEval === true ? " ✓" : liveEval === false ? " ✕" : "";
@@ -1499,14 +1497,14 @@ function liveDetail(kod) {
       for (const s of c.selections) {
         if (s.outcome !== "PENDING") continue;
         const lv = LIVE[s.kod];
-        if (lv && lv.ht != null && lv.at != null) {
+        if (lv && lv.h != null && lv.a != null && lv.phase) {
           anyLiveChange = true;
-          const isFinished = (Number(lv.phase) === 4 || lv.status === "MS" || lv.finished === true);
+          const isFinished = Number(lv.phase) === 2;
           if (isFinished) {
-            const res = evaluatePickFromScore(s, Number(lv.ht), Number(lv.at), true);
+            const res = evaluatePickFromScore(s, Number(lv.h), Number(lv.a), true);
             if (res !== null) {
               s.outcome = res ? "WON" : "LOST";
-              s.score = `${lv.ht}-${lv.at}`;
+              s.score = `${lv.h}-${lv.a}`;
             }
           }
         }
