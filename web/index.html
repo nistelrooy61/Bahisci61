@@ -27,6 +27,17 @@
 .set-box p{margin:0 0 12px 0;font-size:.8rem;color:var(--muted,#9ca3af)}
 .set-btn{width:100%;padding:11px;border:none;border-radius:10px;font-weight:700;font-size:.86rem;cursor:pointer;margin-bottom:8px;color:#fff}
 .tabs button span{font-size:.68rem}
+
+.b61-modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:20px;z-index:9999}
+.b61-modal.hidden{display:none}
+.b61-box{background:#141923;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:18px;max-width:340px;width:100%;color:#f3f4f6;box-shadow:0 12px 32px rgba(0,0,0,.5)}
+.b61-box h4{margin:0 0 8px 0;font-size:1rem;color:#fff}
+.b61-box p{margin:0 0 16px 0;font-size:.85rem;line-height:1.45;color:#d1d5db;white-space:pre-line}
+.b61-btns{display:flex;gap:10px;justify-content:flex-end}
+.b61-btn{border:none;border-radius:9px;padding:9px 14px;font-size:.84rem;font-weight:700;cursor:pointer}
+.b61-cancel{background:rgba(255,255,255,.1);color:#e5e7eb}
+.b61-ok{background:#16a34a;color:#fff}
+.b61-ok.danger{background:#dc2626}
 </style>
 </head>
 <body>
@@ -62,6 +73,16 @@
 
 <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">
   <div class="sheet-body" id="sheetBody"></div>
+</div>
+<div id="b61Modal" class="b61-modal hidden" role="dialog" aria-modal="true">
+  <div class="b61-box">
+    <h4 id="b61ModalTitle">Onay</h4>
+    <p id="b61ModalMsg"></p>
+    <div class="b61-btns">
+      <button type="button" class="b61-btn b61-cancel" id="b61ModalCancel">Vazgeç</button>
+      <button type="button" class="b61-btn b61-ok" id="b61ModalOk">Onayla</button>
+    </div>
+  </div>
 </div>
 <div id="toast" class="toast hidden"></div>
 
