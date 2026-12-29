@@ -1470,8 +1470,10 @@ function liveDetail(kod) {
       return s.saat ? `<span style="color:var(--muted);font-size:.7rem;margin-left:4px">(${esc(s.saat)})</span>` : "";
     }
     const ph = Number(lv.phase) || 0;
+    const scCode = Number(lv.s);
     const isFin = ph === 2;
-    const minTxt = isFin ? "MS" : (lv.s === "İY" ? "İY" : (lv.min ? `${lv.min}'` : (lv.s || "Canlı")));
+    const isHT = scCode === 4 || scCode === 49 || lv.s === "İY";
+    const minTxt = isFin ? "MS" : (isHT ? "İY" : (lv.min ? `${lv.min}'` : "Canlı"));
     const sc = `${lv.h}-${lv.a}`;
     const liveEval = evaluatePickFromScore(s, Number(lv.h), Number(lv.a), isFin);
     const color = liveEval === true ? "#4ade80" : liveEval === false ? "#f87171" : "#facc15";
