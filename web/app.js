@@ -1471,9 +1471,16 @@ function liveDetail(kod) {
     }
     const ph = Number(lv.phase) || 0;
     const scCode = Number(lv.s);
+    const mVal = Number(lv.min) || 0;
     const isFin = ph === 2;
     const isHT = scCode === 4 || scCode === 49 || lv.s === "İY";
-    const minTxt = isFin ? "MS" : (isHT ? "İY" : (lv.min ? `${lv.min}'` : "Canlı"));
+    let mFmt = mVal > 0 ? `${mVal}'` : "Canlı";
+    if (scCode === 2 && mVal > 45) mFmt = `45+${mVal - 45}'`;
+    else if (scCode === 3 && mVal > 90) mFmt = `90+${mVal - 90}'`;
+    else if ((scCode === 5 || scCode === 6) && mVal > 105) mFmt = `105+${mVal - 105}'`;
+    else if ((scCode === 7 || scCode === 8) && mVal > 120) mFmt = `120+${mVal - 120}'`;
+    else if (scCode === 10 || scCode === 50) mFmt = "PEN";
+    const minTxt = isFin ? "MS" : (isHT ? "İY" : mFmt);
     const sc = `${lv.h}-${lv.a}`;
     const liveEval = evaluatePickFromScore(s, Number(lv.h), Number(lv.a), isFin);
     const color = liveEval === true ? "#4ade80" : liveEval === false ? "#f87171" : "#facc15";
