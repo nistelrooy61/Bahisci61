@@ -1378,7 +1378,7 @@ function liveDetail(kod) {
     h += `<div class="sum">
       <div class="row"><span>Toplam Oran</span><b>${odd(to)}</b></div>
       <div class="stake"><span>Misli (Çip)</span><input id="stake" type="number" min="1" inputmode="decimal" value="${esc(stake)}"><span>Çip</span></div>
-      <div class="row"><span>Olası Kazanç</span><b style="color:#4ade80">${(stake * to).toFixed(2)} Çip</b></div>
+      <div class="row"><span>Olası Kazanç</span><b id="b61PotWin" style="color:#4ade80">${(stake * to).toFixed(2)} Çip</b></div>
     </div>
     <div class="warn" id="kwarn"></div>
     <div class="kbtns">
@@ -1714,6 +1714,22 @@ function liveDetail(kod) {
       $("#sub").textContent = `${DATA.tarih} · ${DATA.maclar.length} maç`;
       render(true);
       toast(`Güncellendi (${DATA.maclar.length} maç)`);
+    }
+  }, true);
+
+  
+  document.addEventListener("input", (ev) => {
+    if (ev.target && ev.target.id === "stake") {
+      ev.stopImmediatePropagation();
+      const raw = String(ev.target.value || "").replace(/[^0-9.]/g, "");
+      const v = Math.max(0, Number(raw) || 0);
+      LS.set("stake", v > 0 ? v : 1);
+      const ks = Object.entries(kupon);
+      const to = ks.reduce((a, [, s]) => a * s.o, 1);
+      const potEl = $("#b61PotWin");
+      if (potEl) potEl.textContent = (v * to).toFixed(2) + " Çip";
+      const playBtn = $("#playCouponBtn");
+      if (playBtn) playBtn.textContent = `✓ Kuponu Oyna (${v} Çip)`;
     }
   }, true);
 
