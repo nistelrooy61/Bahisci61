@@ -9,12 +9,24 @@
 <style>
 .chip-pill{background:#16a34a;color:#fff;font-weight:700;font-size:.82rem;padding:6px 11px;border-radius:999px;border:none;cursor:pointer;white-space:nowrap}
 .chip-pill:active{opacity:.85}
-.k-card{background:var(--card,#141923);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:12px;margin-bottom:10px}
+.k-card{position:relative;background:var(--card,#141923);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:12px;margin-bottom:10px}
 .k-card.won{border-color:#22c55e;background:rgba(34,197,94,.08)}
 .k-card.lost{border-color:#ef4444;background:rgba(239,68,68,.08)}
 .k-head{display:flex;justify-content:space-between;align-items:center;font-size:.82rem;margin-bottom:6px;font-weight:700}
 .k-line{font-size:.82rem;padding:4px 0;border-top:1px solid rgba(255,255,255,.06);display:flex;justify-content:space-between;gap:8px}
 .st-won{color:#4ade80}.st-lost{color:#f87171}.st-pend{color:#facc15}
+.k-foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px;padding-top:6px;border-top:1px dashed rgba(255,255,255,.08)}
+.k-more-btn{background:rgba(255,255,255,.08);color:#e5e7eb;border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:4px 10px;font-size:.95rem;font-weight:700;cursor:pointer;line-height:1.2}
+.k-more-btn:active{background:rgba(255,255,255,.18)}
+.k-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+.k-act-btn{border:none;border-radius:8px;padding:6px 11px;font-size:.78rem;font-weight:700;cursor:pointer}
+.k-act-arc{background:#2563eb;color:#fff}
+.k-act-del{background:#dc2626;color:#fff}
+.set-box{background:var(--card,#141923);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:14px;margin-bottom:12px}
+.set-box h3{margin:0 0 6px 0;font-size:.95rem;color:#fff}
+.set-box p{margin:0 0 12px 0;font-size:.8rem;color:var(--muted,#9ca3af)}
+.set-btn{width:100%;padding:11px;border:none;border-radius:10px;font-weight:700;font-size:.86rem;cursor:pointer;margin-bottom:8px;color:#fff}
+.tabs button span{font-size:.68rem}
 </style>
 </head>
 <body>
@@ -30,7 +42,7 @@
     </div>
   </div>
   <div style="display:flex;align-items:center;gap:8px">
-    <button class="chip-pill" id="chipBtn" title="Sanal Çip Kasası">10.000 Çip</button>
+    <button class="chip-pill" id="chipBtn" title="Sanal Çip Kasası">10000.00 Çip</button>
     <button class="icon-btn" id="refresh" aria-label="Yenile">
       <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
@@ -44,6 +56,8 @@
   <button data-tab="bulten" class="on"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Bülten</span></button>
   <button data-tab="kupon"><svg viewBox="0 0 24 24"><path d="M5 4h14v5a3 3 0 0 0 0 6v5H5v-5a3 3 0 0 0 0-6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Kupon</span><b id="kcount" class="badge hidden">0</b></button>
   <button data-tab="gecmis"><svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-6 9l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Kuponlarım</span><b id="hcount" class="badge hidden">0</b></button>
+  <button data-tab="arsiv"><svg viewBox="0 0 24 24"><path d="M21 8v13H3V8M1 3h22v5H1zM10 12h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Arşiv</span><b id="acount" class="badge hidden">0</b></button>
+  <button data-tab="ayarlar"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Ayarlar</span></button>
 </nav>
 
 <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">

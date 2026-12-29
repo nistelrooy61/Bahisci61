@@ -1212,6 +1212,8 @@ function liveDetail(kod) {
     if (!live) b.innerHTML = `Geçmiş rapor görüntüleniyor (${esc(DATA.tarih)} ${esc((DATA.rapor_zamani || "").slice(11, 16))}). Geçmiş sekmesinden güncele dönebilirsin.`;
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
     if (tab === "gecmis") { vGecmis(); return; }
+    if (tab === "arsiv") { vArsiv(); return; }
+    if (tab === "ayarlar") { vAyarlar(); return; }
     if (tab === "mac") { tab = "bulten"; bday = "bugun"; }
     view.innerHTML = tab === "secim" ? vSecim() : tab === "bulten" ? vBulten() : tab === "canli" ? vCanli() : tab === "fav" ? vFav() : vKupon();
     if (keepScroll) window.scrollTo(0, y);
@@ -1288,6 +1290,8 @@ function liveDetail(kod) {
   load("../data.json", true);
 
   // ---------- Bahisci61 Sanal Cip ve Kupon Motoru ----------
+  let openMenuCouponId = null;
+
   function getChips() {
     let v = LS.get("b61_chips", null);
     if (v === null || isNaN(Number(v))) { v = 10000; LS.set("b61_chips", v); }
@@ -1308,8 +1312,41 @@ function liveDetail(kod) {
     const pend = list.filter(x => x.status === "PENDING").length;
     if (hb) { hb.textContent = pend; hb.classList.toggle("hidden", !pend); }
   }
+  function getArchivedCoupons() {
+    return LS.get("b61_archive", []);
+  }
+  function saveArchivedCoupons(list) {
+    LS.set("b61_archive", list);
+    const ab = $("#acount");
+    if (ab) { ab.textContent = list.length; ab.classList.toggle("hidden", !list.length); }
+  }
 
-  // vKupon fonksiyonunu sanal ciple oynanabilir hale getir
+  // Kupondaki ilk macin baslayip baslamadigini kontrol eder
+  function hasFirstMatchStarted(coupon) {
+    const now = Date.now();
+    let earliestMs = Infinity;
+
+    for (const s of (coupon.selections || [])) {
+      // Canli skor servisinde mac basladiysa (phase >= 1)
+      const lv = LIVE[s.kod];
+      if (lv && Number(lv.phase) >= 1) return true;
+
+      let iso = s.baslama || "";
+      if (!iso) {
+        const mObj = typeof byKod === "function" ? byKod(s.kod) : null;
+        if (mObj && mObj.baslama) iso = mObj.baslama;
+      }
+      if (iso) {
+        const ms = Date.parse(iso);
+        if (!isNaN(ms) && ms < earliestMs) {
+          earliestMs = ms;
+        }
+      }
+    }
+    if (earliestMs === Infinity) return false;
+    return now >= earliestMs;
+  }
+
   vKupon = function() {
     const ks = Object.entries(kupon);
     if (!ks.length) return `<div class="empty"><svg viewBox="0 0 24 24"><path d="M5 4h14v5a3 3 0 0 0 0 6v5H5v-5a3 3 0 0 0 0-6z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
@@ -1335,7 +1372,6 @@ function liveDetail(kod) {
     return h;
   };
 
-  // Oynanan kuponlar ve canli skorlardan otomatik sonuclandirma
   function evaluatePickFromScore(sel, ht, at) {
     const t = sel.mk ? Number(sel.mk.t) : 0;
     const st = sel.mk ? Number(sel.mk.st) : 0;
@@ -1344,29 +1380,24 @@ function liveDetail(kod) {
     const pa = String(sel.pa || "").toLowerCase();
     const tot = ht + at;
 
-    // Mac Sonucu
     if (pa === "maç sonucu" || (t === 1 && st === 1)) {
       if (lbl === "1") return ht > at;
       if (lbl === "0" || lbl === "X") return ht === at;
       if (lbl === "2") return at > ht;
     }
-    // Cifte Sans
     if (pa.includes("çifte şans") && !pa.includes("yarı")) {
       if (lbl.includes("1") && lbl.includes("0")) return ht >= at;
       if (lbl.includes("1") && lbl.includes("2")) return ht !== at;
       if (lbl.includes("0") && lbl.includes("2")) return at >= ht;
     }
-    // Alt / Ust (Mac geneli)
     if ((pa.startsWith("alt/üst") || pa.includes("toplam gol alt/üst")) && !pa.includes("yarı") && !pa.includes("ev") && !pa.includes("dep") && !pa.includes("korner") && !pa.includes("kart") && !isNaN(sov)) {
       if (lbl.toLowerCase().includes("alt")) return tot < sov;
       if (lbl.toLowerCase().includes("üst") || lbl.toLowerCase().includes("ust")) return tot > sov;
     }
-    // Karsilikli Gol
     if (pa === "karşılıklı gol" || pa === "kg var/yok") {
       if (lbl.toLowerCase() === "var") return ht > 0 && at > 0;
       if (lbl.toLowerCase() === "yok") return ht === 0 || at === 0;
     }
-    // Tek / Cift
     if (pa.includes("tek / çift") && !pa.includes("yarı")) {
       if (lbl.toLowerCase() === "tek") return tot % 2 === 1;
       if (lbl.toLowerCase() === "çift") return tot % 2 === 0;
@@ -1380,9 +1411,7 @@ function liveDetail(kod) {
       if (manual) toast("Bekleyen kupon bulunmuyor");
       return;
     }
-    try {
-      await fetchLive();
-    } catch (e) {}
+    try { await fetchLive(); } catch (e) {}
 
     let wonChips = 0;
     let updatedCount = 0;
@@ -1391,7 +1420,6 @@ function liveDetail(kod) {
       for (const s of c.selections) {
         if (s.outcome !== "PENDING") continue;
         const lv = LIVE[s.kod];
-        // phase === 4 veya bitmis mac skoru kontrolu
         if (lv && (lv.phase === 4 || lv.status === "MS" || lv.finished) && lv.ht != null && lv.at != null) {
           const res = evaluatePickFromScore(s, Number(lv.ht), Number(lv.at));
           if (res !== null) {
@@ -1409,9 +1437,7 @@ function liveDetail(kod) {
         updatedCount++;
       }
     }
-    if (wonChips > 0) {
-      setChips(getChips() + wonChips);
-    }
+    if (wonChips > 0) setChips(getChips() + wonChips);
     savePlayedCoupons(list);
     if (tab === "gecmis") render(true);
     if (manual) {
@@ -1419,17 +1445,18 @@ function liveDetail(kod) {
     }
   }
 
-  vGecmis = function() {
-    const list = getPlayedCoupons();
-    let h = `<div class="h"><h2>Kuponlarım</h2><button class="btn pri" id="checkResBtn" style="padding:6px 10px;font-size:.78rem">Sonuçları Kontrol Et</button></div>`;
-    if (!list.length) {
-      view.innerHTML = h + `<div class="empty"><p>Henüz oynanmış kuponun yok.<br>Bültenden maç seçip Kupon sekmesinden oynayabilirsin.</p></div>`;
-      return;
-    }
+  function renderCouponCards(list, isArchive) {
+    let h = "";
     for (const c of list) {
       const cls = c.status === "WON" ? "won" : c.status === "LOST" ? "lost" : "";
       const stText = c.status === "WON" ? `KAZANDI (+${Number(c.potentialWin).toFixed(2)} Çip)` : c.status === "LOST" ? "KAYBETTİ" : "BEKLİYOR";
       const stCls = c.status === "WON" ? "st-won" : c.status === "LOST" ? "st-lost" : "st-pend";
+      const started = hasFirstMatchStarted(c);
+      const refundNote = (!isArchive && c.status === "PENDING" && !started)
+        ? `<span style="font-size:.72rem;color:#4ade80">İlk maç başlamadı (İadeli silinebilir)</span>`
+        : `<span style="font-size:.72rem;color:var(--muted)">${isArchive ? "Arşivlenmiş kupon" : ""}</span>`;
+      const isMenuOpen = openMenuCouponId === c.id;
+
       h += `<div class="k-card ${cls}">
         <div class="k-head"><span>${esc(c.id)} · ${esc(c.createdAt)}</span><span class="${stCls}">${stText}</span></div>
         <div style="font-size:.78rem;color:var(--muted);margin-bottom:6px">Misli: <b>${c.stake} Çip</b> · Toplam Oran: <b>${Number(c.totalOdds).toFixed(2)}</b> · Olası: <b>${Number(c.potentialWin).toFixed(2)} Çip</b></div>`;
@@ -1439,14 +1466,129 @@ function liveDetail(kod) {
         const scTxt = s.score ? ` (${s.score})` : "";
         h += `<div class="k-line"><span><b class="${icls}">${icon}</b> ${esc(s.mac)}${esc(scTxt)} — <i>${esc(s.pa)}: ${esc(s.label)}</i></span><b>${Number(s.o).toFixed(2)}</b></div>`;
       }
+      h += `<div class="k-foot">
+        <div>${refundNote}</div>
+        <button class="k-more-btn" data-kmenu="${esc(c.id)}" aria-label="Kupon Seçenekleri">⋮</button>
+      </div>`;
+      if (isMenuOpen) {
+        h += `<div class="k-actions">
+          ${!isArchive ? `<button class="k-act-btn k-act-arc" data-karc="${esc(c.id)}">Arşive Ekle</button>` : ""}
+          <button class="k-act-btn k-act-del" data-kdel="${esc(c.id)}" data-fromarc="${isArchive ? "1" : "0"}">Kuponu Sil</button>
+        </div>`;
+      }
       h += `</div>`;
     }
-    view.innerHTML = h;
+    return h;
+  }
+
+  vGecmis = function() {
+    const list = getPlayedCoupons();
+    let h = `<div class="h" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <h2 style="margin:0">Kuponlarım</h2>
+      <button class="btn pri" id="checkResBtn" style="width:auto;padding:7px 12px;font-size:.78rem;margin:0">Sonuçları Kontrol Et</button>
+    </div>`;
+    if (!list.length) {
+      view.innerHTML = h + `<div class="empty"><p>Henüz oynanmış kuponun yok.<br>Bültenden maç seçip Kupon sekmesinden oynayabilirsin.</p></div>`;
+      return;
+    }
+    view.innerHTML = h + renderCouponCards(list, false);
   };
+
+  function vArsiv() {
+    const list = getArchivedCoupons();
+    let h = `<div class="h"><h2>Arşiv</h2><span>${list.length} kupon</span></div>`;
+    if (!list.length) {
+      view.innerHTML = h + `<div class="empty"><p>Arşivde kayıtlı kupon bulunmuyor.<br>Kuponlarım sekmesindeki sağ alt (⋮) menüsünden kuponlarını arşive alabilirsin.</p></div>`;
+      return;
+    }
+    view.innerHTML = h + renderCouponCards(list, true);
+  }
+
+  function vAyarlar() {
+    const bal = getChips();
+    const playedCnt = getPlayedCoupons().length;
+    const arcCnt = getArchivedCoupons().length;
+    view.innerHTML = `
+      <div class="h"><h2>Ayarlar</h2><span>Bahisçi61</span></div>
+      <div class="set-box">
+        <h3>Sanal Çip Kasası</h3>
+        <p>Mevcut Bakiyeniz: <b style="color:#4ade80;font-size:.95rem">${bal.toFixed(2)} Çip</b></p>
+        <button class="set-btn" id="setAddChips" style="background:#16a34a">+5.000 Sanal Çip Ekle</button>
+        <button class="set-btn" id="setResetChips" style="background:#2563eb">Bakiyeyi 10.000 Çipe Sıfırla</button>
+      </div>
+      <div class="set-box">
+        <h3>Kupon ve Arşiv Yönetimi</h3>
+        <p>Aktif Kuponlarım: <b>${playedCnt}</b> · Arşivlenen Kuponlar: <b>${arcCnt}</b></p>
+        <button class="set-btn" id="setClearHistory" style="background:#dc2626">Tüm Kupon ve Arşiv Kayıtlarını Sil</button>
+      </div>
+    `;
+  }
 
   document.addEventListener("click", (ev) => {
     const btn = ev.target.closest("button");
     if (!btn) return;
+    const d = btn.dataset;
+
+    // Kupon sag alt menu ac/kapa
+    if (d.kmenu) {
+      ev.stopPropagation();
+      openMenuCouponId = (openMenuCouponId === d.kmenu) ? null : d.kmenu;
+      render(true);
+      return;
+    }
+
+    // Kuponu Arsive Ekleme (Onayli)
+    if (d.karc) {
+      ev.stopPropagation();
+      const list = getPlayedCoupons();
+      const idx = list.findIndex(x => x.id === d.karc);
+      if (idx === -1) return;
+      if (!confirm(`${list[idx].id} numaralı kuponu arşive taşımak istediğinize emin misiniz?`)) return;
+      const [item] = list.splice(idx, 1);
+      savePlayedCoupons(list);
+      const arc = getArchivedCoupons();
+      arc.unshift(item);
+      saveArchivedCoupons(arc);
+      openMenuCouponId = null;
+      render(true);
+      toast("Kupon arşive taşındı");
+      return;
+    }
+
+    // Kuponu Silme (Onayli + Ilk mac baslamadiysa cip iadesi)
+    if (d.kdel) {
+      ev.stopPropagation();
+      const fromArc = d.fromarc === "1";
+      const list = fromArc ? getArchivedCoupons() : getPlayedCoupons();
+      const idx = list.findIndex(x => x.id === d.kdel);
+      if (idx === -1) return;
+      const coupon = list[idx];
+      const eligibleRefund = !fromArc && coupon.status === "PENDING" && !hasFirstMatchStarted(coupon);
+
+      const msg = eligibleRefund
+        ? `${coupon.id} kuponunun ilk maçı henüz başlamadı.
+
+Silerseniz yatırdığınız ${coupon.stake} Çip bakiyenize geri iade edilecek. Onaylıyor musunuz?`
+        : `${coupon.id} kuponunu kalıcı olarak silmek istediğinize emin misiniz?
+(Maç başladığı veya sonuçlandığı için çip iadesi yapılmaz)`;
+
+      if (!confirm(msg)) return;
+
+      list.splice(idx, 1);
+      if (fromArc) saveArchivedCoupons(list);
+      else savePlayedCoupons(list);
+
+      if (eligibleRefund) {
+        setChips(getChips() + Number(coupon.stake));
+        toast(`Kupon silindi, ${coupon.stake} Çip iade edildi`);
+      } else {
+        toast("Kupon silindi");
+      }
+      openMenuCouponId = null;
+      render(true);
+      return;
+    }
+
     if (btn.id === "playCouponBtn") {
       const ks = Object.entries(kupon);
       if (!ks.length) return;
@@ -1463,17 +1605,21 @@ function liveDetail(kod) {
         totalOdds: to,
         potentialWin: stake * to,
         status: "PENDING",
-        selections: ks.map(([kod, s]) => ({
-          kod,
-          mac: s.mac,
-          pa: s.pa,
-          s: s.s,
-          label: s.mk ? niceOut(s.s) : nice(s.s),
-          o: s.o,
-          mk: s.mk || null,
-          outcome: "PENDING",
-          score: ""
-        }))
+        selections: ks.map(([kod, s]) => {
+          const mObj = typeof byKod === "function" ? byKod(kod) : null;
+          return {
+            kod,
+            mac: s.mac,
+            pa: s.pa,
+            s: s.s,
+            label: s.mk ? niceOut(s.s) : nice(s.s),
+            o: s.o,
+            baslama: s.baslama || (mObj ? mObj.baslama : ""),
+            mk: s.mk || null,
+            outcome: "PENDING",
+            score: ""
+          };
+        })
       };
       const all = getPlayedCoupons();
       all.unshift(newCoupon);
@@ -1487,20 +1633,32 @@ function liveDetail(kod) {
     } else if (btn.id === "checkResBtn") {
       checkPlayedCouponsResults(true);
     } else if (btn.id === "chipBtn") {
-      const cur = getChips();
-      if (confirm(`Mevcut Bakiye: ${cur.toFixed(2)} Çip
-
-Bakiyeye +5.000 Sanal Çip eklensin mi?`)) {
-        setChips(cur + 5000);
-        toast("+5.000 Sanal Çip eklendi");
+      tab = "ayarlar";
+      render();
+    } else if (btn.id === "setAddChips") {
+      setChips(getChips() + 5000);
+      render(true);
+      toast("+5.000 Sanal Çip eklendi");
+    } else if (btn.id === "setResetChips") {
+      if (confirm("Sanal bakiyeniz 10.000 Çip olarak sıfırlansın mı?")) {
+        setChips(10000);
+        render(true);
+        toast("Bakiye 10.000 Çip yapıldı");
+      }
+    } else if (btn.id === "setClearHistory") {
+      if (confirm("Tüm oynanmış ve arşivlenmiş kupon kayıtları silinecek. Onaylıyor musunuz?")) {
+        savePlayedCoupons([]);
+        saveArchivedCoupons([]);
+        render(true);
+        toast("Tüm kayıtlar temizlendi");
       }
     }
   });
 
-  // Bagimsiz yerel baslangic (../data.json olmadan dogrudan canli iddaa.com bulteniyle acilir)
   async function startStandalone() {
     setChips(getChips());
     savePlayedCoupons(getPlayedCoupons());
+    saveArchivedCoupons(getArchivedCoupons());
     if (!DATA) {
       DATA = {
         tarih: todayTR(),
@@ -1524,7 +1682,6 @@ Bakiyeye +5.000 Sanal Çip eklensin mi?`)) {
     checkPlayedCouponsResults(false);
   }
 
-  // Refresh butonunu da canli bulten yenilemeye bagla
   $("#refresh")?.addEventListener("click", async (e) => {
     e.stopImmediatePropagation();
     toast("Bülten güncelleniyor…");
@@ -1539,5 +1696,4 @@ Bakiyeye +5.000 Sanal Çip eklensin mi?`)) {
   }, true);
 
   setTimeout(startStandalone, 50);
-
 })();
