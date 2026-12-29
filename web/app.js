@@ -19,7 +19,7 @@
   const NAME = { "1": "1", "0": "X", "2": "2", "1 ve 0": "1-X", "1 ve 2": "1-2", "0 ve 2": "X-2" };
   const nice = (s) => NAME[s] || s.replace(/\b0\b/g, "X");
 
-  let DATA = null, live = true, tab = "secim", lig = "Tümü", q = "", lastLoad = 0;
+  let DATA = null, live = true, tab = "bulten", lig = "Tümü", q = "", lastLoad = 0;
   let KESKIN = null;   // keskin piyasa (Pinnacle vb.) karşılaştırması: ../keskin.json
   async function loadKeskin() {
     try { const r = await fetch("../keskin.json?t=" + Date.now(), { cache: "no-store" });
@@ -1035,7 +1035,7 @@ function liveDetail(kod) {
   const dt = (ts) => { const d = new Date(ts * 1000); return d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "Europe/Istanbul" }); };
 
   function drawDetail(m) {
-    const tabs = [["oran", "Oranlar"], ["bilgi", "Bilgiler"], ["ist", "İstatistik"], ["analiz", "Analiz"]];
+    const tabs = [["oran", "Tüm Bahisler"]];
     $("#sheetBody").innerHTML = `<div class="sh-top"><div class="grab"></div><div class="sh-head"><div>${metaD(m)}<h3>${esc(m.ev)} – ${esc(m.dep)}</h3></div>
       <div class="shbtns"><span data-favd="${esc(m.kod)}">${favBtn(m)}</span><button class="close" data-close="1" aria-label="Kapat">✕</button></div></div>
       <div data-livebox="${esc(m.kod)}">${liveBox(m.kod)}</div>
@@ -1212,7 +1212,7 @@ function liveDetail(kod) {
     if (!live) b.innerHTML = `Geçmiş rapor görüntüleniyor (${esc(DATA.tarih)} ${esc((DATA.rapor_zamani || "").slice(11, 16))}). Geçmiş sekmesinden güncele dönebilirsin.`;
     document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x.dataset.tab === tab));
     if (tab === "gecmis") { vGecmis(); return; }
-    if (tab === "mac") { tab = "bulten"; bday = "analiz"; }
+    if (tab === "mac") { tab = "bulten"; bday = "bugun"; }
     view.innerHTML = tab === "secim" ? vSecim() : tab === "bulten" ? vBulten() : tab === "canli" ? vCanli() : tab === "fav" ? vFav() : vKupon();
     if (keepScroll) window.scrollTo(0, y);
     if (curKod && byKod(curKod)) drawTab(byKod(curKod));
@@ -1262,8 +1262,8 @@ function liveDetail(kod) {
         if (o) kupon[k] = { p: o.p, s: o.s, o: o.o, m: o.m, pk: o.pk, mbs: o.mbs || m.mbs, mac: `${m.ev} – ${m.dep}`, pa: o.pa, saat: m.saat }; });
       saveKupon(); toast(`${c.ad} kupona eklendi`); render(true); return;
     }
-    if (d.hist) { e.preventDefault(); tab = "secim"; load("../" + d.hist, false); return; }
-    if (d.latest) { e.preventDefault(); tab = "secim"; load("../data.json", true); return; }
+    if (d.hist) { e.preventDefault(); tab = "bulten"; load("../" + d.hist, false); return; }
+    if (d.latest) { e.preventDefault(); tab = "bulten"; load("../data.json", true); return; }
     if (t.id === "refresh") { load("../data.json", true); return; }
   });
   document.addEventListener("change", (e) => { if (e.target.id === "blig") { blig = e.target.value; bshow = 60; render(); } });
@@ -1286,4 +1286,258 @@ function liveDetail(kod) {
   saveKupon();
   saveFav();
   load("../data.json", true);
+
+  // ---------- Bahisci61 Sanal Cip ve Kupon Motoru ----------
+  function getChips() {
+    let v = LS.get("b61_chips", null);
+    if (v === null || isNaN(Number(v))) { v = 10000; LS.set("b61_chips", v); }
+    return Number(v);
+  }
+  function setChips(v) {
+    const val = Math.max(0, Math.round(Number(v) * 100) / 100);
+    LS.set("b61_chips", val);
+    const btn = $("#chipBtn");
+    if (btn) btn.textContent = val.toFixed(2) + " Çip";
+  }
+  function getPlayedCoupons() {
+    return LS.get("b61_coupons", []);
+  }
+  function savePlayedCoupons(list) {
+    LS.set("b61_coupons", list);
+    const hb = $("#hcount");
+    const pend = list.filter(x => x.status === "PENDING").length;
+    if (hb) { hb.textContent = pend; hb.classList.toggle("hidden", !pend); }
+  }
+
+  // vKupon fonksiyonunu sanal ciple oynanabilir hale getir
+  vKupon = function() {
+    const ks = Object.entries(kupon);
+    if (!ks.length) return `<div class="empty"><svg viewBox="0 0 24 24"><path d="M5 4h14v5a3 3 0 0 0 0 6v5H5v-5a3 3 0 0 0 0-6z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <p>Kuponun boş.<br>Bülten veya maç detayında bir orana dokun.</p></div>`;
+    let h = `<div class="h"><h2>Kuponum</h2><span>${ks.length} maç</span></div>`;
+    for (const [k, s] of ks) {
+      h += `<div class="card kitem"><button class="x" data-del="${esc(k)}" aria-label="Sil">✕</button>
+        <div class="info"><div class="t">${esc(s.saat || "")} · ${esc(s.mac)}</div><div class="s">${esc(s.pa)}: ${esc(s.mk ? niceOut(s.s) : nice(s.s))}</div>
+        <div class="kchk" data-kchk="${esc(k)}">${kuponCheck(k)}</div></div><div class="o">${odd(s.o)}</div></div>`;
+    }
+    const to = ks.reduce((a, [, s]) => a * s.o, 1);
+    const stake = Number(LS.get("stake", 100)) || 100;
+    h += `<div class="sum">
+      <div class="row"><span>Toplam Oran</span><b>${odd(to)}</b></div>
+      <div class="stake"><span>Misli (Çip)</span><input id="stake" type="number" min="1" inputmode="decimal" value="${esc(stake)}"><span>Çip</span></div>
+      <div class="row"><span>Olası Kazanç</span><b style="color:#4ade80">${(stake * to).toFixed(2)} Çip</b></div>
+    </div>
+    <div class="warn" id="kwarn"></div>
+    <div class="kbtns">
+      <button class="btn pri" id="playCouponBtn" style="background:#16a34a;color:#fff;font-weight:700">✓ Kuponu Oyna (${stake} Çip)</button>
+      <button class="btn" id="clear">Temizle</button>
+    </div>`;
+    return h;
+  };
+
+  // Oynanan kuponlar ve canli skorlardan otomatik sonuclandirma
+  function evaluatePickFromScore(sel, ht, at) {
+    const t = sel.mk ? Number(sel.mk.t) : 0;
+    const st = sel.mk ? Number(sel.mk.st) : 0;
+    const sov = sel.mk && sel.mk.sov != null ? parseFloat(sel.mk.sov) : NaN;
+    const lbl = String(sel.s || "").trim();
+    const pa = String(sel.pa || "").toLowerCase();
+    const tot = ht + at;
+
+    // Mac Sonucu
+    if (pa === "maç sonucu" || (t === 1 && st === 1)) {
+      if (lbl === "1") return ht > at;
+      if (lbl === "0" || lbl === "X") return ht === at;
+      if (lbl === "2") return at > ht;
+    }
+    // Cifte Sans
+    if (pa.includes("çifte şans") && !pa.includes("yarı")) {
+      if (lbl.includes("1") && lbl.includes("0")) return ht >= at;
+      if (lbl.includes("1") && lbl.includes("2")) return ht !== at;
+      if (lbl.includes("0") && lbl.includes("2")) return at >= ht;
+    }
+    // Alt / Ust (Mac geneli)
+    if ((pa.startsWith("alt/üst") || pa.includes("toplam gol alt/üst")) && !pa.includes("yarı") && !pa.includes("ev") && !pa.includes("dep") && !pa.includes("korner") && !pa.includes("kart") && !isNaN(sov)) {
+      if (lbl.toLowerCase().includes("alt")) return tot < sov;
+      if (lbl.toLowerCase().includes("üst") || lbl.toLowerCase().includes("ust")) return tot > sov;
+    }
+    // Karsilikli Gol
+    if (pa === "karşılıklı gol" || pa === "kg var/yok") {
+      if (lbl.toLowerCase() === "var") return ht > 0 && at > 0;
+      if (lbl.toLowerCase() === "yok") return ht === 0 || at === 0;
+    }
+    // Tek / Cift
+    if (pa.includes("tek / çift") && !pa.includes("yarı")) {
+      if (lbl.toLowerCase() === "tek") return tot % 2 === 1;
+      if (lbl.toLowerCase() === "çift") return tot % 2 === 0;
+    }
+    return null;
+  }
+
+  async function checkPlayedCouponsResults(manual) {
+    const list = getPlayedCoupons();
+    if (!list.some(c => c.status === "PENDING")) {
+      if (manual) toast("Bekleyen kupon bulunmuyor");
+      return;
+    }
+    try {
+      await fetchLive();
+    } catch (e) {}
+
+    let wonChips = 0;
+    let updatedCount = 0;
+    for (const c of list) {
+      if (c.status !== "PENDING") continue;
+      for (const s of c.selections) {
+        if (s.outcome !== "PENDING") continue;
+        const lv = LIVE[s.kod];
+        // phase === 4 veya bitmis mac skoru kontrolu
+        if (lv && (lv.phase === 4 || lv.status === "MS" || lv.finished) && lv.ht != null && lv.at != null) {
+          const res = evaluatePickFromScore(s, Number(lv.ht), Number(lv.at));
+          if (res !== null) {
+            s.outcome = res ? "WON" : "LOST";
+            s.score = `${lv.ht}-${lv.at}`;
+          }
+        }
+      }
+      if (c.selections.some(x => x.outcome === "LOST")) {
+        c.status = "LOST";
+        updatedCount++;
+      } else if (c.selections.every(x => x.outcome === "WON")) {
+        c.status = "WON";
+        wonChips += Number(c.potentialWin) || 0;
+        updatedCount++;
+      }
+    }
+    if (wonChips > 0) {
+      setChips(getChips() + wonChips);
+    }
+    savePlayedCoupons(list);
+    if (tab === "gecmis") render(true);
+    if (manual) {
+      toast(updatedCount > 0 ? `${updatedCount} kupon sonuçlandı (+${wonChips.toFixed(2)} Çip)` : "Henüz tamamlanan maç skoru düşmedi");
+    }
+  }
+
+  vGecmis = function() {
+    const list = getPlayedCoupons();
+    let h = `<div class="h"><h2>Kuponlarım</h2><button class="btn pri" id="checkResBtn" style="padding:6px 10px;font-size:.78rem">Sonuçları Kontrol Et</button></div>`;
+    if (!list.length) {
+      view.innerHTML = h + `<div class="empty"><p>Henüz oynanmış kuponun yok.<br>Bültenden maç seçip Kupon sekmesinden oynayabilirsin.</p></div>`;
+      return;
+    }
+    for (const c of list) {
+      const cls = c.status === "WON" ? "won" : c.status === "LOST" ? "lost" : "";
+      const stText = c.status === "WON" ? `KAZANDI (+${Number(c.potentialWin).toFixed(2)} Çip)` : c.status === "LOST" ? "KAYBETTİ" : "BEKLİYOR";
+      const stCls = c.status === "WON" ? "st-won" : c.status === "LOST" ? "st-lost" : "st-pend";
+      h += `<div class="k-card ${cls}">
+        <div class="k-head"><span>${esc(c.id)} · ${esc(c.createdAt)}</span><span class="${stCls}">${stText}</span></div>
+        <div style="font-size:.78rem;color:var(--muted);margin-bottom:6px">Misli: <b>${c.stake} Çip</b> · Toplam Oran: <b>${Number(c.totalOdds).toFixed(2)}</b> · Olası: <b>${Number(c.potentialWin).toFixed(2)} Çip</b></div>`;
+      for (const s of c.selections) {
+        const icon = s.outcome === "WON" ? "✓" : s.outcome === "LOST" ? "✕" : "•";
+        const icls = s.outcome === "WON" ? "st-won" : s.outcome === "LOST" ? "st-lost" : "st-pend";
+        const scTxt = s.score ? ` (${s.score})` : "";
+        h += `<div class="k-line"><span><b class="${icls}">${icon}</b> ${esc(s.mac)}${esc(scTxt)} — <i>${esc(s.pa)}: ${esc(s.label)}</i></span><b>${Number(s.o).toFixed(2)}</b></div>`;
+      }
+      h += `</div>`;
+    }
+    view.innerHTML = h;
+  };
+
+  document.addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button");
+    if (!btn) return;
+    if (btn.id === "playCouponBtn") {
+      const ks = Object.entries(kupon);
+      if (!ks.length) return;
+      const stake = Number(LS.get("stake", 100)) || 100;
+      const bal = getChips();
+      if (stake <= 0) { toast("Geçerli bir misli gir"); return; }
+      if (stake > bal) { toast("Yetersiz sanal çip bakiyesi!"); return; }
+      const to = ks.reduce((a, [, s]) => a * s.o, 1);
+      const nowStr = new Date().toLocaleString("tr-TR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const newCoupon = {
+        id: "KPN-" + String(Date.now()).slice(-5),
+        createdAt: nowStr,
+        stake,
+        totalOdds: to,
+        potentialWin: stake * to,
+        status: "PENDING",
+        selections: ks.map(([kod, s]) => ({
+          kod,
+          mac: s.mac,
+          pa: s.pa,
+          s: s.s,
+          label: s.mk ? niceOut(s.s) : nice(s.s),
+          o: s.o,
+          mk: s.mk || null,
+          outcome: "PENDING",
+          score: ""
+        }))
+      };
+      const all = getPlayedCoupons();
+      all.unshift(newCoupon);
+      savePlayedCoupons(all);
+      setChips(bal - stake);
+      kupon = {};
+      saveKupon();
+      tab = "gecmis";
+      render();
+      toast("Kupon oynandı!");
+    } else if (btn.id === "checkResBtn") {
+      checkPlayedCouponsResults(true);
+    } else if (btn.id === "chipBtn") {
+      const cur = getChips();
+      if (confirm(`Mevcut Bakiye: ${cur.toFixed(2)} Çip
+
+Bakiyeye +5.000 Sanal Çip eklensin mi?`)) {
+        setChips(cur + 5000);
+        toast("+5.000 Sanal Çip eklendi");
+      }
+    }
+  });
+
+  // Bagimsiz yerel baslangic (../data.json olmadan dogrudan canli iddaa.com bulteniyle acilir)
+  async function startStandalone() {
+    setChips(getChips());
+    savePlayedCoupons(getPlayedCoupons());
+    if (!DATA) {
+      DATA = {
+        tarih: todayTR(),
+        oran_zamani: new Date().toISOString(),
+        rapor_zamani: new Date().toISOString(),
+        uyari: "",
+        maclar: [],
+        ozet: [],
+        kuponlar: [],
+        pazarlar: []
+      };
+    }
+    tab = "bulten";
+    render();
+    await loadBulletin();
+    if (BUL && BUL.size > 0) {
+      DATA.maclar = [...BUL.values()].map(extMatch);
+      $("#sub").textContent = `${DATA.tarih} · ${DATA.maclar.length} maç`;
+      render();
+    }
+    checkPlayedCouponsResults(false);
+  }
+
+  // Refresh butonunu da canli bulten yenilemeye bagla
+  $("#refresh")?.addEventListener("click", async (e) => {
+    e.stopImmediatePropagation();
+    toast("Bülten güncelleniyor…");
+    bulVer = 0;
+    await loadBulletin();
+    if (BUL && BUL.size > 0) {
+      DATA.maclar = [...BUL.values()].map(extMatch);
+      $("#sub").textContent = `${DATA.tarih} · ${DATA.maclar.length} maç`;
+      render(true);
+      toast(`Güncellendi (${DATA.maclar.length} maç)`);
+    }
+  }, true);
+
+  setTimeout(startStandalone, 50);
+
 })();

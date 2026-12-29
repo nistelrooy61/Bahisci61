@@ -1,14 +1,12 @@
-name: APK
+name: Build Bahisci61 APK
 
 on:
   push:
-    paths:
-      - "android/**"
-      - ".github/workflows/apk.yml"
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
-  contents: write     # Release oluşturmak için
+  contents: write
 
 jobs:
   apk:
@@ -26,24 +24,26 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Web arayuzunu Android assets icine kopyala
+        run: |
+          mkdir -p android/app/src/main/assets
+          cp -r web/* android/app/src/main/assets/
+
       - name: APK derle
         working-directory: android
         env:
           VERSION_CODE: ${{ github.run_number }}
-          REPORT_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          REPORT_URL: https://localhost/
         run: gradle --no-daemon assembleDebug
 
-      - name: Dosya adı
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk iddaa-analiz.apk
+      - name: Dosya adi
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk Bahisci61-latest.apk
 
-      - name: Release olarak yayınla
+      - name: Release olarak yayinla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: apk-v${{ github.run_number }}
-          name: Skor Radar APK v${{ github.run_number }}
+          tag_name: latest-build
+          name: Bahisçi61 Son Derleme (APK)
           make_latest: "true"
-          files: iddaa-analiz.apk
-          body: |
-            Telefona kurulum: bu sayfadan **iddaa-analiz.apk** dosyasını indirip açın
-            (Android "bilinmeyen kaynaklardan yükleme" izni isteyebilir).
-            Uygulama analizi https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/app/ adresinden yükler; analiz her gün 12:07 ve 18:07'de GitHub Actions ile yenilenir.
+          files: Bahisci61-latest.apk
+          body: "Bahisçi61 güncel Android APK dosyası."
